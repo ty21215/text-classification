@@ -1,20 +1,11 @@
 import os
-import urllib.request
-
-# 清除代理环境变量，防止 localhost 访问被拦截
-for k in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"]:
-    os.environ.pop(k, None)
-os.environ["NO_PROXY"] = "localhost,127.0.0.1"
-os.environ["no_proxy"] = "localhost,127.0.0.1"
-urllib.request.getproxies = lambda: {}
-
 import torch
 import gradio as gr
 from transformers import AutoConfig, AutoTokenizer, AutoModelForSequenceClassification
 
-model_dir = "experiments"
+# 直接读取你刚传到 Hugging Face 的模型
+model_dir = "tyblue2026/my-bert-model"
 
-# 加载模型
 config = AutoConfig.from_pretrained(model_dir)
 if config.num_labels == 2:
     config.id2label = {0: "0", 1: "1"}
@@ -22,6 +13,11 @@ if config.num_labels == 2:
 
 tokenizer = AutoTokenizer.from_pretrained(model_dir)
 model = AutoModelForSequenceClassification.from_pretrained(model_dir, config=config)
+
+# 压缩模型内存，防止 Render 免费服务器内存不够
+model = torch.quantization.quantize_dynamic(
+    model, {torch.nn.Linear}, dtype=torch.qint8
+)
 model.eval()
 
 def inference(input_text):
@@ -39,7 +35,6 @@ def inference(input_text):
     predicted_class_id = logits.argmax(dim=-1).item()
     return str(model.config.id2label.get(predicted_class_id, predicted_class_id))
 
-# 网页界面
 with gr.Blocks() as demo:
     with gr.Row():
         with gr.Column():
@@ -57,7 +52,6 @@ with gr.Blocks() as demo:
 
 demo.queue()
 
-# 自动区分本地运行与 Hugging Face Spaces 云端运行
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 7860))
     demo.launch(server_name="0.0.0.0", server_port=port)
